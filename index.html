@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Virtuosa Modas - Leitor QR</title>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #f8f4f6;
+      color: #333;
+      font-family: Arial, sans-serif;
+    }
+
+    .container {
+      max-width: 520px;
+      margin: 20px auto;
+      padding: 22px;
+      background: white;
+      border-radius: 14px;
+      box-shadow: 0 3px 15px #00000012;
+      text-align: center;
+    }
+
+    h1 { color: #a83f68; font-size: 23px; }
+    p { line-height: 1.5; }
+
+    button {
+      display: block;
+      width: 100%;
+      margin: 10px 0;
+      padding: 14px;
+      border: 0;
+      border-radius: 8px;
+      background: #a83f68;
+      color: white;
+      font-size: 15px;
+      cursor: pointer;
+    }
+
+    button:disabled { opacity: .5; }
+
+    .secundario { background: #777; }
+    .resultado {
+      margin-top: 16px;
+      padding: 14px;
+      background: #f9eaf0;
+      border-radius: 8px;
+      overflow-wrap: anywhere;
+    }
+
+    #reader {
+      width: 100%;
+      margin: 18px auto;
+    }
+
+    #status {
+      padding: 12px;
+      background: #f2f0f1;
+      border-radius: 8px;
+      font-size: 14px;
+    }
+
+    .oculto { display: none; }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h1>VIRTUOSA MODAS</h1>
+    <h2>Leitor de QR Code</h2>
+
+    <p>
+      Autorize a câmera e posicione o QR Code da peça
+      dentro da área de leitura.
+    </p>
+
+    <div id="status">
+      Aguardando autorização da câmera.
+    </div>
+
+    <div id="reader"></div>
+
+    <button id="btnIniciar" onclick="iniciarCamera()">
+      Autorizar câmera e iniciar leitura
+    </button>
+
+    <button id="btnParar" class="secundario"
+            onclick="pararCamera()" disabled>
+      Parar câmera
+    </button>
+
+    <div id="resultado" class="resultado oculto">
+      <strong>QR Code identificado:</strong>
+      <p id="codigoLido"></p>
+
+      <button onclick="copiarCodigo()">Copiar código</button>
+      <button onclick="enviarParaVirtuosa()">Enviar para Virtuosa</button>
+    </div>
+  </div>
+
+<script>
+  let leitor = null;
+  let cameraAtiva = false;
+  let codigoAtual = "";
+  let processando = false;
+
+  function status(mensagem) {
+    document.getElementById("status").textContent = mensagem;
+  }
+
+  async function iniciarCamera() {
+    if (cameraAtiva || processando) return;
+
+    processando = true;
+    document.getElementById("btnIniciar").disabled = true;
+
+    try {
+      if (!window.isSecureContext) {
+        throw new Error("A câmera exige conexão HTTPS.");
+      }
+
+      if (!navigator.mediaDevices ||
+          !navigator.mediaDevices.getUserMedia) {
+        throw new Error("Este navegador não disponibiliza a câmera.");
+      }
+
+      if (typeof Html5Qrcode === "undefined") {
+        throw new Error("A biblioteca de leitura não foi carregada.");
+      }
+
+      status("Solicitando autorização da câmera...");
+
+      // Solicita permissão diretamente ao navegador.
+      const fluxo = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false
+      });
+
+      fluxo.getTracks().forEach(track => track.stop());
+
+      status("Autorização concedida. Abrindo leitor...");
+
+      leitor = new Html5Qrcode("reader");
+
+      await leitor.start(
+        { facingMode: "environment" },
+        {
+          fps: 10,
+          qrbox: { width: 230, height: 230 }
+        },
+        function(texto) {
+          codigoAtual = texto;
+
+          document.getElementById("codigoLido").textContent = texto;
+          document.getElementById("resultado").classList.remove("oculto");
+
+          status("QR Code identificado com sucesso!");
+
+          pararCamera();
+        },
+        function() {
+          // Aguardando identificação do QR Code.
+        }
+      );
+
+      cameraAtiva = true;
+      document.getElementById("btnParar").disabled = false;
+      status("Câmera ativa. Aponte para o QR Code.");
+
+    } catch (erro) {
+      let mensagem = erro.message || erro.name || "Erro desconhecido.";
+
+      if (erro.name === "NotAllowedError" ||
+          erro.name === "PermissionDeniedError") {
+        mensagem =
+          "Acesso negado. Nas configurações do Chrome, " +
+          "permita que este site utilize a câmera e tente novamente.";
+      } else if (erro.name === "NotFoundError") {
+        mensagem = "Nenhuma câmera foi encontrada.";
+      } else if (erro.name === "NotReadableError") {
+        mensagem =
+          "A câmera está ocupada por outro aplicativo. Feche-o e tente novamente.";
+      }
+
+      status(mensagem);
+
+      if (leitor) {
+        try { await leitor.stop(); } catch(e) {}
+        try { await leitor.clear(); } catch(e) {}
+        leitor = null;
+      }
+
+    } finally {
+      cameraAtiva = false;
+      processando = false;
+
+      document.getElementById("btnIniciar").disabled = false;
+      document.getElementById("btnParar").disabled = true;
+    }
+  }
+
+  async function pararCamera() {
+    if (leitor && cameraAtiva) {
+      try {
+        await leitor.stop();
+        await leitor.clear();
+      } catch(e) {}
+    }
+
+    leitor = null;
+    cameraAtiva = false;
+
+    document.getElementById("btnIniciar").disabled = false;
+    document.getElementById("btnParar").disabled = true;
+  }
+
+  async function copiarCodigo() {
+    if (!codigoAtual) return;
+
+    try {
+      await navigator.clipboard.writeText(codigoAtual);
+      status("Código copiado. Você pode colá-lo na Virtuosa.");
+    } catch(e) {
+      status("Não foi possível copiar automaticamente. Selecione o código.");
+    }
+  }
+
+  function enviarParaVirtuosa() {
+    if (!codigoAtual) return;
+
+    if (window.opener && !window.opener.closed) {
+      window.opener.postMessage({
+        tipo: "VIRTUOSA_QR",
+        codigo: codigoAtual
+      }, "*");
+
+      status("Código enviado à janela da Virtuosa Modas.");
+    } else {
+      status("A Virtuosa não está aberta. Copie o código e cole no sistema.");
+    }
+  }
+</script>
+
+</body>
+</html>
